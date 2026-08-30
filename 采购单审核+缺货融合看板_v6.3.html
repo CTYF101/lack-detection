@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>采购单智能审核看板 · v6.3</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#f4f6fa;color:#1f2430;padding:20px;overflow:hidden;height:100vh}
+  .wrap{display:flex;flex-direction:column;height:100%;gap:12px;max-width:1440px;margin:0 auto}
+  header{flex-shrink:0}header h1{font-size:22px}
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;padding:10px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.06);flex-shrink:0}
+  .btn{border:none;padding:7px 14px;border-radius:7px;font-size:13px;cursor:pointer;font-weight:600}
+  .btn-primary{background:#3b5bfd;color:#fff}.btn-ghost{background:#eef1fb;color:#3b5bfd}.hint{color:#9ca3af;font-size:12px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex-shrink:0}
+  .card{background:#fff;border-radius:10px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .card .label{color:#6b7280;font-size:11px}.card .value{font-size:18px;font-weight:700;margin-top:2px}
+  .card.over .value{color:#e5484d}.card.less .value{color:#f5a524}.card.none .value{color:#8b5cf6}.card.money .value{color:#16a34a}
+  .tab-bar{display:flex;gap:1px;flex-shrink:0}
+  .tab-btn{padding:5px 12px;border-radius:5px 5px 0 0;font-size:11px;font-weight:600;cursor:pointer;border:none;background:#eef1fb;color:#6b7280}
+  .tab-btn.active{background:#fff;color:#3b5bfd;box-shadow:0 -1px 2px rgba(0,0,0,.04)}
+  .tab-body{background:#fff;border-radius:0 8px 8px 8px;padding:10px;flex:1;min-height:0;display:none;flex-direction:column;overflow:hidden}
+  .tab-body.active{display:flex}
+  .grid{display:flex;gap:0;flex:1;min-height:0}
+  .grid>.panel.left{flex:0 0 35%;min-width:180px}
+  .grid>.panel.right{flex:1 1 auto;min-width:180px}
+  .splitter{flex:0 0 8px;cursor:col-resize;background:transparent;display:flex;align-items:center;justify-content:center;position:relative}
+  .splitter::before{content:'';width:3px;height:40px;background:#d7dbe6;border-radius:2px;transition:background .15s}
+  .splitter:hover::before,.splitter.dragging::before{background:#3b5bfd}
+  .panel{background:#fff;border-radius:8px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.06);overflow:hidden;display:flex;flex-direction:column}
+  .panel h3{font-size:12px;margin-bottom:6px;flex-shrink:0}
+  .tablewrap{overflow:auto;flex:1}
+  .tablewrap::-webkit-scrollbar{width:6px;height:6px}.tablewrap::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px}
+  table{font-size:11px;border-collapse:collapse}
+  th,td{text-align:left;padding:4px 5px;border-bottom:1px solid #eef0f4;white-space:nowrap}
+  th{color:#6b7280;font-weight:600;position:sticky;top:0;background:#fff;z-index:1}
+  .tag{padding:1px 5px;border-radius:4px;font-size:10px;font-weight:600}
+  .tag.over{background:#fde8e8;color:#e5484d}.tag.less{background:#fef3d7;color:#b7791f}.tag.none{background:#f0e9fe;color:#8b5cf6}
+  .tag.nostock{background:#fde8e8;color:#e5484d}.tag.needbuy{background:#eef1f5;color:#6b7280}
+  .tag.soldout{background:#fff0e6;color:#d9730d}.tag.notsold{background:#eef1f5;color:#6b7280}
+  .tag.thigh{background:#fef3d7;color:#b7791f}.tag.tsold{background:#f0e9fe;color:#8b5cf6}.tag.tgift{background:#e7f7ee;color:#16a34a}.tag.tcap{background:#e6f4ff;color:#1a7fd6}
+  tr.risk{background:#fff6f6}
+  .filter-bar{display:flex;flex-wrap:wrap;gap:4px;flex-shrink:0;align-items:center;margin-bottom:0}
+  .filter-group{display:flex;align-items:center;gap:2px}.filter-group label{font-size:11px;color:#6b7280;font-weight:600}
+  select,input{padding:3px 6px;border:1px solid #d7dbe6;border-radius:4px;font-size:11px;color:#1f2430;background:#fff}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:6px}
+  .panel-head h3{margin:0;font-size:12px}
+  /* 洞察卡片独立无重叠 */
+  .insight-wrap{flex:1;min-height:0;overflow:auto;padding:4px}
+  .insight-card{background:#f8f9fe;border-radius:8px;padding:10px;margin-bottom:8px;border-left:3px solid #3b5bfd}
+  .insight-card:last-child{margin-bottom:0}
+  .insight-card .title{font-weight:600;font-size:12px;margin-bottom:4px;display:flex;align-items:center;gap:4px}
+  .insight-card .detail{font-size:11px;color:#6b7280;line-height:1.5}
+  .insight-card .stat-row{display:flex;gap:12px;margin-top:6px;flex-wrap:wrap}
+  .insight-card .stat-item{background:#fff;border-radius:5px;padding:4px 8px;border:1px solid #eef0f4;font-size:11px}
+  .insight-card .stat-item .num{font-weight:700;font-size:14px}
+  .insight-card.warn{border-left-color:#e5484d}.insight-card.ok{border-left-color:#16a34a}.insight-card.info{border-left-color:#8b5cf6}
+  .insight-card ul{list-style:none;margin-top:4px;font-size:11px;color:#6b7280}
+  .insight-card ul li{padding:2px 0}
+  .multi-col{display:flex;gap:8px;flex:1;min-height:0}
+  .flex-wrap{display:flex;flex-wrap:wrap;gap:6px;padding:6px}
+  .card-item{background:#fff;border:1px solid #eef0f4;border-radius:6px;padding:8px;min-width:120px}
+  .card-item .name{font-weight:600;font-size:12px;margin-bottom:3px}
+</style>
+</head><body>
+<div class="wrap">
+<header><h1>采购单智能审核看板 · v6.3</h1></header>
+<div class="toolbar">
+<button class="btn btn-primary" id="btnDemo">📊 示例</button>
+<label class="btn btn-ghost" for="fileInput">📁 上传总表</label>
+<input type="file" id="fileInput" accept=".xlsx,.xls" hidden />
+<span class="hint" id="statusHint">未加载</span>
+<span class="hint" id="srcHint" style="font-weight:600"></span>
+</div>
+<div class="cards">
+<div class="card money"><div class="label">超采金额(元)</div><div class="value" id="mMoney">-</div></div>
+<div class="card over"><div class="label">超采条数</div><div class="value" id="mOver">-</div></div>
+<div class="card less"><div class="label">少采条数</div><div class="value" id="mLess">-</div></div>
+<div class="card none"><div class="label">未采条数</div><div class="value" id="mNone">-</div></div>
+</div>
+<div class="tab-bar" id="topTabs">
+<button class="tab-btn active" data-tab="tab1">📊 审核明细</button>
+<button class="tab-btn" data-tab="tab2">🧠 AI洞察</button>
+<button class="tab-btn" data-tab="tab3">👤 采销/品牌</button>
+<button class="tab-btn" data-tab="tab4">🚨 缺货分析</button>
+</div>
+<div id="tab1" class="tab-body active">
+<div class="filter-bar" style="margin-bottom:5px">
+<div class="filter-group"><label>类型</label><select id="fType"><option value="">全部</option><option>超采</option><option>少采</option><option>未采</option></select></div>
+<div class="filter-group"><label>区域长库</label><select id="fRegion"><option value="">全部</option><option value="高">高(≥10%)</option><option value="中">中(5%~10%)</option><option value="低">低(<5%)</option></select></div>
+<div class="filter-group"><label>全国长库</label><select id="fNation"><option value="">全部</option><option value="高">高(≥8%)</option><option value="中">中(3%~8%)</option><option value="低">低(<3%)</option></select></div>
+<div class="filter-group"><label>入库天数</label><select id="fDays"><option value="">全部</option><option value="≤30">≤30天</option><option value="31-60">31-60天</option><option value=">60">>60天</option></select></div>
+<div class="filter-group"><label>是否铺货</label><select id="fStock"><option value="">全部</option><option value="没铺仓">没铺仓</option><option value="须采购">须采购</option></select></div>
+<div class="filter-group"><label>售完即止</label><select id="fSold"><option value="">全部</option><option value="是">是</option><option value="否">否</option></select></div>
+<div class="filter-group"><label>业务标</label><select id="fTag"><option value="">全部</option><option value="高周转慎补">⚠高周转慎补</option><option value="月销少">⏻月销少·售止</option><option value="赠品">🎁赠品</option><option value="已封顶">▼已封顶</option></select></div>
+<div class="filter-group"><label>备注</label><input id="fNote" placeholder="关键词" style="width:80px" /></div>
+</div>
+<div class="grid">
+<div class="panel left" style="display:flex;flex-direction:column">
+<div class="panel-head"><h3 id="pgTitle">审核分布</h3>
+<div style="display:flex;align-items:center;gap:6px">
+<button class="btn btn-ghost" id="pgPrev" style="padding:2px 8px;font-size:12px">‹</button>
+<span class="hint" id="pgInd" style="font-size:11px">1 / 2</span>
+<button class="btn btn-ghost" id="pgNext" style="padding:2px 8px;font-size:12px">›</button>
+</div></div>
+<div id="pg1" style="flex:1;min-height:0"><canvas id="pie" style="width:100%;height:150px"></canvas></div>
+<div id="pg2" style="flex:1;min-height:0;display:none;flex-direction:column">
+<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+<label class="btn btn-ghost" for="scInput" style="padding:3px 8px;font-size:11px">📁 上传评分卡</label>
+<input type="file" id="scInput" accept=".xlsx,.xls" hidden />
+<button class="tab-btn active" id="scTabP" style="padding:3px 10px">🟢 表扬榜</button>
+<button class="tab-btn" id="scTabI" style="padding:3px 10px">🔴 问题榜</button>
+<select id="scGrade" style="font-size:11px"><option value="">全部评级</option><option value="优秀">🟢优秀</option><option value="一般">🟡一般</option></select>
+<span class="hint" id="scHint" style="font-size:11px">未加载评分卡</span>
+</div>
+<div class="tablewrap" style="flex:1"><table><thead id="scHead"></thead><tbody id="scBody"><tr><td style="text-align:center;padding:30px;color:#9ca3af">上传「供应商评分卡_v5.xlsx」查看 By 供应商分类</td></tr></tbody></table></div>
+</div></div>
+<div class="splitter" id="splitter"></div>
+<div class="panel right">
+<div class="panel-head"><h3>审核明细</h3><button class="btn btn-ghost" id="btnExport" style="padding:3px 8px;font-size:11px">导出</button></div>
+<div class="tablewrap">
+<table><thead><tr><th>SKU</th><th>商品</th><th>区域</th><th>类型</th><th>操作</th><th>是否铺货</th><th>售完即止</th><th>建议补货量</th><th>当前周转</th><th>累计无货PV</th><th>预估销售损失</th><th>业务标</th><th>超采金额</th><th>长库_区域</th><th>长库_全国</th><th>入库天数</th><th>原因</th></tr></thead><tbody id="tbody"><tr><td colspan="17" style="text-align:center;padding:30px;color:#9ca3af">点击「示例」</td></tr></tbody></table>
+</div></div></div></div>
+<div id="tab2" class="tab-body">
+<div class="insight-wrap" id="insightCards"><p style="color:#9ca3af;padding:20px;text-align:center">上传后生成</p></div></div>
+<div id="tab3" class="tab-body">
+<div class="multi-col">
+<div class="panel" style="flex:1"><h3>👤 采销</h3><div class="tablewrap" id="sellerPanel"><p style="color:#9ca3af;padding:20px">上传</p></div></div>
+<div class="panel" style="flex:1"><h3>🏷️ 品牌</h3><div class="tablewrap" id="brandPanel"><p style="color:#9ca3af;padding:20px">上传</p></div></div>
+<div class="panel" style="flex:1.2"><h3>📖 判断逻辑说明（业务版·点开即懂）</h3><div class="tablewrap" style="flex:1"><div id="logicDoc" style="font-size:12px;line-height:1.7;color:#374151;padding:2px 4px"></div></div></div>
+</div></div>
+<div id="tab4" class="tab-body">
+<div class="filter-bar" style="margin-bottom:6px;justify-content:space-between">
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+<label class="btn btn-ghost" for="shInput" style="padding:5px 12px;font-size:12px">📁 上传缺货分析</label>
+<input type="file" id="shInput" accept=".xlsx,.xls" hidden />
+<button class="btn btn-ghost" id="shDlBtn" style="padding:5px 12px;font-size:12px">⬇ 下载缺货Excel</button>
+<span class="hint" id="shHint" style="font-size:11px">上传「采购单审核结果_缺货分析_v6.xlsx」（缺货明细/品牌汇总/采销Top20 三表）</span>
+</div>
+</div>
+<div class="cards" style="grid-template-columns:repeat(5,1fr);margin-bottom:6px;gap:6px">
+<div class="card none" style="padding:6px 10px"><div class="label">缺货SKU数</div><div class="value" style="font-size:16px" id="shSku">-</div></div>
+<div class="card" style="padding:6px 10px"><div class="label">SKU×仓 条目数</div><div class="value" style="font-size:16px" id="shDetail">-</div></div>
+<div class="card over" style="padding:6px 10px"><div class="label">累计无货PV合计</div><div class="value" style="font-size:16px" id="shPv">-</div></div>
+<div class="card money" style="padding:6px 10px"><div class="label">预估销售损失合计(元)</div><div class="value" style="font-size:16px;color:#e5484d" id="shLoss">-</div></div>
+<div class="card less" style="padding:6px 10px"><div class="label">最长断货天数</div><div class="value" style="font-size:16px" id="shDays">-</div></div>
+</div>
+<details id="shSummaryBox" class="insight-card info" style="margin-bottom:6px;flex-shrink:0;padding:6px 10px">
+<summary style="cursor:pointer;font-weight:600;font-size:12px;display:flex;align-items:center;gap:4px">📊 缺货摘要与操作建议 <span class="hint" style="font-size:10px;font-weight:400">（点击展开）</span></summary>
+<div id="shSummary" style="font-size:11px;color:#6b7280;line-height:1.5;margin-top:6px">上传缺货分析文件，或点「示例」预览——这里生成缺货摘要与操作建议。</div>
+</details>
+<div class="tab-bar" style="margin-bottom:0">
+<button class="tab-btn active" id="shTabDetail" data-shtab="shDetailPane">🚨 缺货明细</button>
+<button class="tab-btn" id="shTabBrand" data-shtab="shBrandPane">🏷️ 品牌汇总</button>
+<button class="tab-btn" id="shTabBuyer" data-shtab="shBuyerPane">👤 采销 Top20</button>
+</div>
+<div class="panel" style="flex:1;min-height:0;border-radius:0 8px 8px 8px">
+<div id="shDetailPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
+<div class="panel-head"><h3>缺货 SKU×仓 明细（主品优先·按预估损失降序）</h3><input id="shFilterDetail" placeholder="搜 SKU/商品/品牌/配送中心/采销/补货建议" style="width:280px" /></div>
+<div id="shMatchBanner" class="hint" style="margin-bottom:6px;font-size:11px"></div>
+<div class="tablewrap"><table><thead id="shHead"><tr><th>SKU</th><th>商品</th><th>配送中心</th><th>品牌</th><th>属性</th><th>采销</th><th>预警类型</th><th>前台有货</th><th>累计无货PV</th><th>预估损失</th><th>现货库存</th><th>断货天数</th><th>7日销量</th><th>28日销量</th><th>开平行</th><th>售完即止</th><th>补货建议</th></tr></thead><tbody id="shBody"><tr><td colspan="17" style="text-align:center;padding:30px;color:#9ca3af">上传缺货分析文件，或点「示例」预览</td></tr></tbody></table></div>
+</div>
+<div id="shBrandPane" style="display:none;flex-direction:column;flex:1;min-height:0">
+<div class="panel-head"><h3>品牌汇总（按预估损失降序）</h3><input id="shFilterBrand" placeholder="搜品牌" style="width:180px" /></div>
+<div class="tablewrap"><table><thead><tr><th>品牌</th><th>缺货SKU数</th><th>缺货条目数</th><th>总无货PV</th><th>预计销售损失</th><th>最长断货天数</th></tr></thead><tbody id="shBrandBody"><tr><td colspan="6" style="text-align:center;padding:20px;color:#9ca3af">-</td></tr></tbody></table></div>
+</div>
+<div id="shBuyerPane" style="display:none;flex-direction:column;flex:1;min-height:0">
+<div class="panel-head"><h3>采销 Top20（按预估损失降序·剔除赠品）</h3><input id="shFilterBuyer" placeholder="搜采销" style="width:180px" /></div>
+<div class="tablewrap"><table><thead><tr><th>排名</th><th>采销负责人</th><th>缺货SKU数</th><th>总无货PV</th><th>预计销售损失</th><th>最长断货天数</th></tr></thead><tbody id="shBuyerBody"><tr><td colspan="6" style="text-align:center;padding:20px;color:#9ca3af">-</td></tr></tbody></table></div>
+</div>
+</div></div>
+<script>
+var pie=null,allData=[];
+const DEMO=[
+{SKU:'100012',商品:'面部精华液30ml',区域:'华东',类型:'超采',操作:'需调整',金额:38400,'长库_区域':'15.2%','长库_全国':'8.3%','入库天数':28,原因:'应采500实采800',品牌:'A品牌',采销:'采销甲'},
+{SKU:'100123',商品:'示例商品D',区域:'华东',类型:'超采',操作:'需调整',金额:79200,'长库_区域':'22.7%','长库_全国':'12.1%','入库天数':15,原因:'应采400实采1200',品牌:'B品牌',采销:'示例采销'},
+{SKU:'100045',商品:'面膜',区域:'华北',类型:'少采',操作:'内配',金额:0,'建议补货量':10,'当前周转':3.0,'长库_区域':'3.1%','长库_全国':'2.0%','入库天数':45,原因:'缺货','高周转慎补标':'高周转慎补','月销售止标':'月销少·建议售止','全国数量周转':179.7,'全国30日销量':8,品牌:'A品牌',采销:'采销乙','累计无货PV':1820,'预估销售损失金额':46300},
+{SKU:'100078',商品:'防晒霜',区域:'华南',类型:'未采',操作:'建议采购',金额:0,'建议补货量':17,'当前周转':0,'长库_区域':'0%','长库_全国':'0%','入库天数':92,原因:'未下单','是否铺货':'须采购','是否售完即止':'否','日均销量口径':'封顶','全国数量周转':26.8,'全国30日销量':188,品牌:'C品牌',采销:'采销丙','累计无货PV':5240,'预估销售损失金额':128900},
+{SKU:'100091',商品:'洁面乳',区域:'华中',类型:'未采',操作:'建议内配',金额:0,'建议补货量':8,'当前周转':4.7,'长库_区域':'0%','长库_全国':'0%','入库天数':60,原因:'内配(北京=8件)','是否铺货':'须采购','是否售完即止':'否','全国数量周转':29.6,'全国30日销量':311,品牌:'A品牌',采销:'采销乙','累计无货PV':960,'预估销售损失金额':0}
+];
+function parseExcel(d){var wb=XLSX.read(d,{type:'array'});var ws=wb.Sheets[wb.SheetNames[0]];return XLSX.utils.sheet_to_json(ws)}
+function parseWorkbook(d){var wb=XLSX.read(d,{type:'array'});function sh(n){return wb.Sheets[n]?XLSX.utils.sheet_to_json(wb.Sheets[n]):null;}
+  return {names:wb.SheetNames,sheet:sh,first:XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])};}
+function numPct(v){return parseFloat(String(v||'0').replace(/[%\s]/g,''))||0}
+function gt(r,k){return String(r['长库龄占比_'+k]||r['长库龄_'+k]||r[k+'占比']||'')}
+function amt2(r){return parseFloat(r['超采金额']||r['金额']||0)||0}
+function tp(r){return r['审核类型']||r['类型']||''}
+function tagStock(r){var v=String(r['是否铺货']||'').trim();if(v==='没铺仓')return '<span class="tag nostock">没铺仓</span>';if(v==='须采购')return '<span class="tag needbuy">须采购</span>';return '<span style="color:#c7cbd4">-</span>'}
+function tagSold(r){var v=String(r['是否售完即止']||'').trim();if(v==='是')return '<span class="tag soldout">是</span>';if(v==='否')return '<span class="tag notsold">否</span>';return '<span style="color:#c7cbd4">-</span>'}
+function tagsBiz(r){var s='';var h=String(r['高周转慎补标']||'').trim();var so=String(r['月销售止标']||'').trim();var g=String(r['赠品标']||'').trim();var cap=String(r['日均销量口径']||'').trim();
+  if(h)s+='<span class="tag thigh" title="全国数量周转'+(r['全国数量周转']||'')+'天>40，一般不补，除非单仓缺很严重">⚠高周转慎补</span> ';
+  if(so)s+='<span class="tag tsold" title="全国30日销量'+(r['全国30日销量']||'')+'件<10，基本卖不动，建议售止不补">⏻月销少·售止</span> ';
+  if(g)s+='<span class="tag tgift" title="采购价=0的赠品，不管控补货">🎁赠品</span> ';
+  if(cap==='封顶')s+='<span class="tag tcap" title="本仓30日有货天数少，日均已按日历日均×3封顶，补货量已压虚高">▼已封顶</span> ';
+  return s||'<span style="color:#c7cbd4">-</span>'}
+function rebuyQty(r){var v=r['建议补货量'];return (v===0||v)?(String(v)!=='0'?v:'-'):'-'}
+function turnVal(r){var v=r['当前周转'];if(v===''||v===undefined||v===null)return '-';var n=parseFloat(v);return isNaN(n)?'-':n}
+function pvCell(v){if(v===''||v===undefined||v===null)return '<span style="color:#c7cbd4">-</span>';var n=parseFloat(v);if(isNaN(n)||n===0)return '<span style="color:#c7cbd4">-</span>';return '<span style="color:#e5484d;font-weight:600">'+Math.round(n).toLocaleString()+'</span>';}
+function brand(r){return r['品牌']||r['主品牌']||r['品牌名称']||r['brand']||'未知'}
+function seller(r){return r['采销']||r['采销员']||r['销售员']||r['name']||'未分配'}
+function render(data){allData=data;var ov=0,ls=0,nn=0,am=0;data.forEach(function(r){var t=tp(r);if(t=='超采'){ov++;am+=amt2(r)}else if(t=='少采')ls++;else if(t=='未采')nn++});document.getElementById('mMoney').textContent=am.toLocaleString();document.getElementById('mOver').textContent=ov;document.getElementById('mLess').textContent=ls;document.getElementById('mNone').textContent=nn;if(pie)pie.destroy();pie=new Chart(document.getElementById('pie'),{type:'doughnut',data:{labels:['超采','少采','未采'],datasets:[{data:[ov,ls,nn],backgroundColor:['#e5484d','#f5a524','#8b5cf6']}]},options:{plugins:{legend:{position:'bottom'}}}});renderTable();renderInsights(data);renderSellerBrand(data)}
+function renderTable(){var ft=document.getElementById('fType').value,fr=document.getElementById('fRegion').value,fna=document.getElementById('fNation').value,fd=document.getElementById('fDays').value,fst=document.getElementById('fStock').value,fso=document.getElementById('fSold').value,ftag=document.getElementById('fTag').value,fno=document.getElementById('fNote').value.toLowerCase();var f=allData.slice();if(ft)f=f.filter(x=>tp(x)===ft);if(fr)f=f.filter(x=>{var v=numPct(gt(x,'区域'));return fr==='高'?v>=10:fr==='中'?v>=5&&v<10:v<5});if(fna)f=f.filter(x=>{var v=numPct(gt(x,'全国'));return fna==='高'?v>=8:fna==='中'?v>=3&&v<8:v<3});if(fd)f=f.filter(x=>{var d=parseInt(x['首次入库时间→天数']||x['入库天数']||x['天数']||0)||0;return fd==='≤30'?d<=30:fd==='31-60'?d>=31&&d<=60:d>60});if(fst)f=f.filter(x=>String(x['是否铺货']||'').trim()===fst);if(fso)f=f.filter(x=>String(x['是否售完即止']||'').trim()===fso);if(ftag)f=f.filter(x=>{if(ftag==='高周转慎补')return String(x['高周转慎补标']||'').trim();if(ftag==='月销少')return String(x['月销售止标']||'').trim();if(ftag==='赠品')return String(x['赠品标']||'').trim();if(ftag==='已封顶')return String(x['日均销量口径']||'').trim()==='封顶';return true});if(fno)f=f.filter(x=>String(x['补充说明']||x['原因']||'').toLowerCase().includes(fno));
+/* v6.1：默认让带补货信息/业务标的少采未采行排前面，避免融合版里大量超采把它们淹到底部、看不到业务标 */
+var _ord={'少采':0,'未采':1,'超采':2};f.sort((a,b)=>{var d=(_ord[tp(a)]??3)-(_ord[tp(b)]??3);if(d)return d;return (parseFloat(b['建议补货量'])||0)-(parseFloat(a['建议补货量'])||0);});
+document.getElementById('tbody').innerHTML=f.length?f.map(r=>{var t=tp(r);return '<tr'+(t==='超采'?' class="risk"':'')+'><td>'+(r.SKU||'-')+'</td><td>'+(r['商品名称']||r['商品']||'-')+'</td><td>'+(r['区域']||'-')+'</td><td><span class="tag '+(t==='超采'?'over':t==='少采'?'less':'none')+'">'+t+'</span></td><td>'+(r['操作建议']||r['操作']||'-')+'</td><td>'+tagStock(r)+'</td><td>'+tagSold(r)+'</td><td>'+rebuyQty(r)+'</td><td>'+turnVal(r)+'</td><td>'+pvCell(r['累计无货PV'])+'</td><td>'+pvCell(r['预估销售损失金额'])+'</td><td>'+tagsBiz(r)+'</td><td>'+(r['超采金额']||r['金额']||'-')+'</td><td>'+gt(r,'区域')+'</td><td>'+gt(r,'全国')+'</td><td>'+(r['首次入库时间→天数']||r['入库天数']||r['天数']||'-')+'</td><td>'+(r['补充说明']||r['原因']||'-')+'</td></tr>'}).join(''):'<tr><td colspan="17" style="text-align:center;padding:30px;color:#9ca3af">无匹配</td></tr>'}
+function renderInsights(data){var ov=data.filter(x=>tp(x)=='超采'),ls=data.filter(x=>tp(x)=='少采'),nn=data.filter(x=>tp(x)=='未采');var am=ov.reduce((s,x)=>s+amt2(x),0);var avg=ov.length?Math.round(am/ov.length):0;var c1=data.filter(x=>tp(x)=='超采'&&numPct(gt(x,'区域'))>=10||numPct(gt(x,'全国'))>=8);var c2=ov.filter(x=>amt2(x)>50000);var c3=ls.concat(nn).filter(x=>numPct(gt(x,'区域'))>0);var c4=ov.filter(x=>(parseInt(x['首次入库时间→天数']||x['入库天数']||0)||0)>60);var w5=data.slice().sort((a,b)=>numPct(gt(b,'区域'))-numPct(gt(a,'区域'))).slice(0,5);var h='';h+='<div class="insight-card warn"><div class="title">💰 超采 '+ov.length+' / '+am.toLocaleString()+'</div><div class="detail">平均每条 '+avg.toLocaleString()+' 元</div>';if(c1.length){h+='<div class="stat-row"><div class="stat-item">🔴 超采+长库 '+c1.length+'</div></div>';}if(w5&&w5[0]){h+='<ul><li>最高：'+(w5[0]['商品']||'')+' '+gt(w5[0],'区域')+'</li></ul>';}h+='</div><div class="insight-card '+(c2.length?'warn':'ok')+'"><div class="title">💸 高额超采 '+c2.length+'</div><div class="detail">单笔>5万元</div></div><div class="insight-card info"><div class="title">📦 少采 '+ls.length+' / 未采 '+nn.length+'</div><div class="detail">合计'+(ls.length+nn.length)+' 条</div></div><div class="insight-card '+(c4.length?'warn':'ok')+'"><div class="title">⏳ 超采+超龄 '+c4.length+'</div><div class="detail">已>60天</div></div>';document.getElementById('insightCards').innerHTML=h;}
+function renderSellerBrand(data){var sm={},bm={};data.forEach(r=>{var s=seller(r),b=brand(r),t=tp(r),a=amt2(r);if(!sm[s])sm[s]={ov:0,ls:0,nn:0,am:0};if(!bm[b])bm[b]={ov:0,ls:0,nn:0,am:0};if(t=='超采'){sm[s].ov++;sm[s].am+=a;bm[b].ov++;bm[b].am+=a}else if(t=='少采'){sm[s].ls++;bm[b].ls++}else if(t=='未采'){sm[s].nn++;bm[b].nn++}});document.getElementById('sellerPanel').innerHTML='<div class="flex-wrap">'+Object.keys(sm).sort((a,b)=>sm[b].am-sm[a].am).map(k=>{var e=sm[k];return '<div class="card-item"><div class="name">'+k+'</div><div><span class="tag over">'+e.ov+'</span><span class="tag less">'+e.ls+'</span><span class="tag none">'+e.nn+'</span></div></div>'}).join('')+'</div>';document.getElementById('brandPanel').innerHTML='<div class="flex-wrap">'+Object.keys(bm).sort((a,b)=>bm[b].am-bm[a].am).map(k=>{var e=bm[k];return '<div class="card-item"><div class="name">'+k+'</div><div><span class="tag over">'+e.ov+'</span><span class="tag less">'+e.ls+'</span><span class="tag none">'+e.nn+'</span></div></div>'}).join('')+'</div>';}
+/* ===== 供应商评分卡（饼图panel第2页）===== */
+var scPage=1,scSub='P',scPraise=[],scIssue=[];
+function pageSwitch(p){scPage=p;document.getElementById('pg1').style.display=p===1?'block':'none';document.getElementById('pg2').style.display=p===2?'flex':'none';document.getElementById('pgTitle').textContent=p===1?'审核分布':'By 供应商 · 补货精准度';document.getElementById('pgInd').textContent=p+' / 2';}
+function gradeTag(g){g=String(g||'');if(g.indexOf('优秀')>=0)return '<span class="tag" style="background:#e7f7ee;color:#16a34a">'+g+'</span>';if(g.indexOf('需关注')>=0)return '<span class="tag" style="background:#fde8e8;color:#e5484d">'+g+'</span>';if(g.indexOf('一般')>=0)return '<span class="tag" style="background:#fef3d7;color:#b7791f">'+g+'</span>';return g||'-';}
+function pct(v){var n=parseFloat(v);if(isNaN(n))return '-';return (n<=1?(n*100).toFixed(1):n.toFixed(1))+'%';}
+function money(v){var n=parseFloat(v);return isNaN(n)?'-':Math.round(n).toLocaleString();}
+function renderScorecard(){var rows=scSub==='P'?scPraise:scIssue;var gEl=document.getElementById('scGrade');var g=gEl?gEl.value:'';if(g)rows=rows.filter(function(r){return String(r['评级']||'').indexOf(g)>=0;});var head=document.getElementById('scHead'),body=document.getElementById('scBody');document.getElementById('scTabP').classList.toggle('active',scSub==='P');document.getElementById('scTabI').classList.toggle('active',scSub==='I');if(!rows||!rows.length){head.innerHTML='';body.innerHTML='<tr><td style="text-align:center;padding:30px;color:#9ca3af">'+(scPraise.length||scIssue.length?'该筛选无数据':'上传「供应商评分卡_v5.xlsx」查看')+'</td></tr>';return;}head.innerHTML='<tr><th>供应商</th><th>评级</th><th>下单数</th><th>下单金额</th><th>超采</th><th>少采</th><th>未采</th><th>精准度</th></tr>';body.innerHTML=rows.map(function(r){var acc=r['综合精准度'];return '<tr><td style="max-width:150px;overflow:hidden;text-overflow:ellipsis">'+(r['供应商名称']||'-')+'</td><td>'+gradeTag(r['评级'])+'</td><td>'+(r['下单SKU数']||0)+'</td><td>'+money(r['下单金额'])+'</td><td>'+(r['超采行']||0)+'</td><td>'+(r['少采行']||0)+'</td><td>'+(r['未采行']||0)+'</td><td>'+pct(acc)+'</td></tr>';}).join('');}
+function parseScorecard(d){var wb=XLSX.read(d,{type:'array'});function sheet(names){for(var i=0;i<names.length;i++){if(wb.Sheets[names[i]])return XLSX.utils.sheet_to_json(wb.Sheets[names[i]]);}return null;}scPraise=sheet(['表扬榜'])||[];scIssue=sheet(['问题榜'])||[];if(!scPraise.length&&!scIssue.length){var first=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);scPraise=first.filter(function(r){return (parseInt(r['超采行']||0)+parseInt(r['少采行']||0)+parseInt(r['未采行']||0))===0;});scIssue=first.filter(function(r){return (parseInt(r['超采行']||0)+parseInt(r['少采行']||0)+parseInt(r['未采行']||0))>0;});}document.getElementById('scHint').textContent='表扬'+scPraise.length+' / 问题'+scIssue.length;renderScorecard();if(scPage!==2)pageSwitch(2);}
+document.getElementById('pgPrev').addEventListener('click',function(){pageSwitch(scPage===2?1:2);});
+document.getElementById('pgNext').addEventListener('click',function(){pageSwitch(scPage===1?2:1);});
+document.getElementById('scTabP').addEventListener('click',function(){scSub='P';renderScorecard();});
+document.getElementById('scTabI').addEventListener('click',function(){scSub='I';renderScorecard();});
+document.getElementById('scGrade').addEventListener('change',renderScorecard);
+document.getElementById('scInput').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(ev){try{parseScorecard(ev.target.result);}catch(err){alert('评分卡解析失败：'+err.message);}};r.readAsArrayBuffer(f);});
+/* ===== 可拖动分界线：拖 splitter 改左右两栏宽度比例 ===== */
+(function(){var sp=document.getElementById('splitter');if(!sp)return;var grid=sp.parentElement,left=grid.querySelector('.panel.left');var dragging=false;
+function onMove(e){if(!dragging)return;var rect=grid.getBoundingClientRect();var x=(e.touches?e.touches[0].clientX:e.clientX)-rect.left;var min=180,max=rect.width-180-8;if(x<min)x=min;if(x>max)x=max;var pct=x/rect.width*100;left.style.flex='0 0 '+pct+'%';if(pie&&pie.resize)pie.resize();}
+function stop(){dragging=false;sp.classList.remove('dragging');document.body.style.userSelect='';document.removeEventListener('mousemove',onMove);document.removeEventListener('mouseup',stop);document.removeEventListener('touchmove',onMove);document.removeEventListener('touchend',stop);}
+function start(e){dragging=true;sp.classList.add('dragging');document.body.style.userSelect='none';document.addEventListener('mousemove',onMove);document.addEventListener('mouseup',stop);document.addEventListener('touchmove',onMove,{passive:false});document.addEventListener('touchend',stop);e.preventDefault();}
+sp.addEventListener('mousedown',start);sp.addEventListener('touchstart',start,{passive:false});})();
+document.getElementById('btnDemo').addEventListener('click',()=>render(DEMO));
+document.getElementById('fileInput').addEventListener('change',(e)=>{var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=(ev)=>{try{
+  var wbp=parseWorkbook(ev.target.result);
+  // 审核明细：优先取「审核明细」sheet，否则取第一个sheet（兼容旧单sheet总表）
+  var audit=wbp.sheet('审核明细')||wbp.first;
+  var hasAudit=audit&&audit.length;
+  if(hasAudit){document.getElementById('statusHint').textContent='已上传 '+audit.length+' 行';render(audit);}
+  // 缺货：总表若含缺货三sheet，自动填充缺货tab，无需再单独上传
+  var sd=wbp.sheet('缺货明细'),sb=wbp.sheet('品牌汇总'),sy=wbp.sheet('采销Top20');
+  var hasShortage=sd&&sd.length;
+  if(hasShortage){shDetail=sd;shBrand=sb||[];shBuyer=sy||[];if(!shBrand.length||!shBuyer.length)_buildDemoSummaries();
+    document.getElementById('shHint').textContent='（来自总表）缺货明细 '+shDetail.length+' 行';renderShortage();}
+  // 顶部标识：本次含哪些原始表
+  var tags=[];if(hasAudit)tags.push('<span class="tag over">审核</span>');if(hasShortage)tags.push('<span class="tag none">缺货</span>');
+  document.getElementById('srcHint').innerHTML=tags.length?('本次含 '+tags.join(' ')):'';
+  if(!hasAudit&&!hasShortage)alert('空文件或未识别到 审核明细/缺货明细 sheet');
+}catch(e){alert(e.message)}};r.readAsArrayBuffer(f)});
+document.querySelectorAll('#topTabs .tab-btn').forEach(b=>{b.addEventListener('click',()=>{document.querySelectorAll('#topTabs .tab-btn').forEach(t=>t.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.tab-body').forEach(t=>t.classList.remove('active'));document.getElementById(b.dataset.tab).classList.add('active')})});
+['fType','fRegion','fNation','fDays','fStock','fSold','fTag','fNote'].forEach(id=>document.getElementById(id).addEventListener('change',renderTable));
+document.getElementById('btnExport').addEventListener('click',()=>{var ws=XLSX.utils.json_to_sheet(allData);var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'审核明细');XLSX.writeFile(wb,'审核明细.xlsx')});
+/* 示例评分卡数据，点「示例」即可预览第2页 */
+var DEMO_SC_P=[{供应商名称:'示例供应商丙',评级:'🟢优秀',下单SKU数:804,下单金额:8198942,超采行:0,少采行:0,未采行:0,超采金额:0,下单精准率:1,综合精准度:1},{供应商名称:'示例供应商乙',评级:'🟢优秀',下单SKU数:3553,下单金额:5811799,超采行:0,少采行:0,未采行:0,超采金额:0,下单精准率:1,综合精准度:1},{供应商名称:'示例供应商戊',评级:'🟢优秀',下单SKU数:43,下单金额:2000000,超采行:0,少采行:0,未采行:0,超采金额:0,下单精准率:1,综合精准度:1}];
+var DEMO_SC_I=[{供应商名称:'示例供应商甲',评级:'🔴需关注',下单SKU数:8,下单金额:16011,超采行:5,少采行:0,未采行:4,超采金额:8742,下单精准率:0.375,综合精准度:0.25},{供应商名称:'示例供应商丁',评级:'🔴需关注',下单SKU数:41,下单金额:6133,超采行:1,少采行:5,未采行:53,超采金额:640,下单精准率:0.854,综合精准度:0.372}];
+scPraise=DEMO_SC_P;scIssue=DEMO_SC_I;document.getElementById('scHint').textContent='示例 表扬3/问题2';renderScorecard();
+/* ===== 判断逻辑说明（业务版）===== */
+(function(){var el=document.getElementById('logicDoc');if(!el)return;
+var box='background:#f8f9fe;border-radius:8px;padding:10px 12px;margin-bottom:8px;border-left:3px solid ';
+var b=function(t){return '<b style="color:#1f2430">'+t+'</b>';};
+el.innerHTML=
+'<div style="'+box+'#3b5bfd">'+
+'<div style="font-weight:700;margin-bottom:4px">🎯 这套系统在做什么</div>'+
+'把采购员下的采购单，和库存数据源里每个商品在各仓的真实库存/销量做对照，自动挑出三种「下得不合适」的情况：下多了(超采)、下少了(少采)、该下没下(未采)，再按供应商汇总，看谁下单下得准。所有判断只依据数据，不主观打分。</div>'+
+
+'<div style="'+box+'#e5484d">'+
+'<div style="font-weight:700;margin-bottom:4px">🔴 超采（下多了）</div>'+
+'系统按最近销量算出这个商品这个仓「本该采多少」('+b('应采数量')+')，再看采购单实际下了多少。实际远高于应采、且多下的钱不是小数目，就判超采。<br>'+
+'具体门槛（两道都要过）：按30天销量算，多下的 '+b('应调整数量<-3')+' 且 '+b('超采金额>500元')+'；同时按7天销量算，'+b('应调整数量2<-5')+' 且 '+b('超采金额2>300元')+'。两把尺子（长期/近期）都认为下多了，才算数，避免误伤。</div>'+
+
+'<div style="'+box+'#f5a524">'+
+'<div style="font-weight:700;margin-bottom:4px">🟡 少采（下少了）</div>'+
+'这个仓的商品快不够卖了（'+b('周转<20天')+'），采购单里也确实下了这个商品，但下的量不够补到安全水位。缺口 = 补到20天周转所需 − 现货 − 在途 − 未到货。缺口 '+b('≥5件')+' 才纳入，避免零星小单刷屏。</div>'+
+
+'<div style="'+box+'#8b5cf6">'+
+'<div style="font-weight:700;margin-bottom:4px">🟣 未采（该下没下）</div>'+
+'这个仓的商品也快不够卖了（周转<20天），但采购单里'+b('压根没有这个商品')+'——即漏下单。同样要求缺口 ≥5件。<br>'+
+'补货怎么补？系统遵循'+b('「采购优先、内配次之」')+'：先看别的仓有没有卖不动的积压货（'+b('周转>45天')+'算滞销），有就就近调过来(内配)，调到那个仓周转回落到45天为止；调不满的缺口才建议采购；没有滞销源就全部采购。</div>'+
+
+'<div style="'+box+'#d9730d">'+
+'<div style="font-weight:700;margin-bottom:4px">🏷️ 是否铺货（仅未采行）</div>'+
+b('没铺仓')+'：这个仓从没进过货也没现货（30日采购入库=0 且 现货库存=0），属于全新铺货；'+b('须采购')+'：进过货或有现货，是正常补货。帮采购区分「新开仓」和「日常补货」。</div>'+
+
+'<div style="'+box+'#d9730d">'+
+'<div style="font-weight:700;margin-bottom:4px">⏳ 是否售完即止（仅未采行）</div>'+
+'直接取自库存数据源「是否售完即止」字段。'+b('是')+'=这个商品卖完就不再补了（清仓/淘汰品），那漏下单其实无所谓；'+b('否')+'=正常在售商品，漏下就是真该补。帮采购判断这条未采要不要认真对待。</div>'+
+
+'<div style="'+box+'#b7791f">'+
+'<div style="font-weight:700;margin-bottom:4px">🆕 v6.1 三个业务标（仅提示，不改补货计算）</div>'+
+b('⚠高周转慎补')+'：全国数量周转>40天，货整体不缺、卖得慢，一般不补——除非某个仓缺得很严重才补几件。<br>'+
+b('⏻月销少·售止')+'：全国30日销量<10件，基本卖不动，建议直接售止不补。<br>'+
+b('🎁赠品')+'：采购价=0的赠品，不管控补货（脚本已在计算前整体跳过，不会产生补货信号）。<br>'+
+'<span style="color:#9ca3af">这三个是采控经验标，系统只打标提示、是否采纳由采控自己判断，不影响上面"该补多少"的计算。</span></div>'+
+
+'<div style="'+box+'#1a7fd6">'+
+'<div style="font-weight:700;margin-bottom:4px">▼ v6.1 已封顶（补货量防虚高）</div>'+
+'当某个仓最近有货的天数很少（30日有货天数<5），"日均销量"容易被偶发销量放大、把补货量吹高。系统会把日均封顶到 '+b('日历日均(30日销量÷30)×3')+'，把虚高的补货量压回合理区间。带此标的行，补货量已是封顶后的稳健值。</div>'+
+
+'<div style="'+box+'#6b7280">'+
+'<div style="font-weight:700;margin-bottom:4px">🎚️ band 加成天数（超采用，可自定义）</div>'+
+'超采判定里"本该采多少"会按销量band给不同的备货天数加成，默认 '+b('A+10 / B+8 / C+8 / D+3 / E+0 / F+0')+' 天。band越高（销量越好）备货越多。这套加成在审核触发前可由使用者自定义，不填就用默认。</div>'+
+
+'<div style="'+box+'#16a34a">'+
+'<div style="font-weight:700;margin-bottom:4px">📊 供应商评分卡 · 两个精准度</div>'+
+b('下单精准率')+' = 1 −(超采+少采)÷下单总数 —— 只看「下出去的单准不准」。<br>'+
+b('综合精准度')+' = 1 −(超采+少采+未采)÷(下单总数+未采) —— 把「该下没下(漏单)」也算进去，更全面，评级以它为准。<br>都是越接近100%越好。</div>'+
+
+'<div style="'+box+'#16a34a">'+
+'<div style="font-weight:700;margin-bottom:4px">🏅 评级怎么定的</div>'+
+b('🟢优秀')+'：综合精准度=100% 且 下单量≥20个SKU（量太小不算，防止只下1单刚好全对就冒充满分）；<br>'+
+b('🟡一般')+'：精准度高但下单量不足20，或有轻微问题；<br>'+
+b('🔴需关注')+'：综合精准度<80%，下单质量明显偏低，建议复盘。</div>'+
+
+'<div style="'+box+'#3b5bfd">'+
+'<div style="font-weight:700;margin-bottom:4px">🟢 表扬榜 / 🔴 问题榜（即红榜/黑榜）</div>'+
+b('表扬榜')+'：完全没有超采、少采、未采的供应商，按下单金额从高到低排——下单又多又准的排最前，是本次表现最好的；<br>'+
+b('问题榜')+'：有任意一种问题的供应商，按综合精准度从低到高排——问题最严重的排最前，优先盯。</div>';
+})();
+/* ===== v6.3 缺货分析 tab4（吸收库存缺货看板完整逻辑，数据源=后端缺货分析xlsx） ===== */
+var shDetail=[],shBrand=[],shBuyer=[];
+var DEMO_SH_DETAIL=[
+{SKU:'100078',商品名称:'防晒霜SPF50',区域:'华南',品牌:'C品牌',商品属性:'主品',预警类型:'已断货',前台是否有货:'否',累计无货PV:5240,预估销售损失金额:128900,现货库存:0,连续断货天数:12,'7日收货地有效销量':46,'28日收货地有效销量':188,是否开平行库存:'否',是否售完即止:'否',采购未到货数量:0,预订数量:0,采销负责人:'采销丙',采控负责人:'采控丙',二级部门:'防晒部',补货建议:'建议采购17件','建议补货量':17,'当前周转':0,'操作建议(审核)':'建议采购'},
+{SKU:'100045',商品名称:'氨基酸面膜10片',区域:'华北',品牌:'A品牌',商品属性:'主品',预警类型:'低库存',前台是否有货:'是',累计无货PV:1820,预估销售损失金额:46300,现货库存:3,连续断货天数:5,'7日收货地有效销量':12,'28日收货地有效销量':40,是否开平行库存:'否',是否售完即止:'否',采购未到货数量:0,预订数量:0,采销负责人:'采销乙',采控负责人:'采控乙',二级部门:'面膜部',补货建议:'内配10件','建议补货量':10,'当前周转':3.0,'操作建议(审核)':'内配'},
+{SKU:'100132',商品名称:'口红正红色#01',区域:'华东',品牌:'B品牌',商品属性:'主品',预警类型:'已断货',前台是否有货:'否',累计无货PV:3110,预估销售损失金额:29800,现货库存:0,连续断货天数:8,'7日收货地有效销量':22,'28日收货地有效销量':96,是否开平行库存:'是',是否售完即止:'否',采购未到货数量:20,预订数量:0,采销负责人:'采销甲',采控负责人:'采控甲',二级部门:'彩妆部',补货建议:'需打开预定','建议补货量':'','当前周转':'','操作建议(审核)':''},
+{SKU:'100091',商品名称:'氨基酸洁面乳',区域:'华中',品牌:'A品牌',商品属性:'主品',预警类型:'低库存',前台是否有货:'是',累计无货PV:960,预估销售损失金额:0,现货库存:5,连续断货天数:3,'7日收货地有效销量':4,'28日收货地有效销量':8,是否开平行库存:'否',是否售完即止:'否',采购未到货数量:0,预订数量:0,采销负责人:'采销乙',采控负责人:'采控乙',二级部门:'洁面部',补货建议:'需打开平行库存','建议补货量':8,'当前周转':4.7,'操作建议(审核)':'建议内配'},
+{SKU:'100210',商品名称:'旅行装小样赠品',区域:'华东',品牌:'C品牌',商品属性:'赠品',预警类型:'已断货',前台是否有货:'否',累计无货PV:400,预估销售损失金额:0,现货库存:0,连续断货天数:6,'7日收货地有效销量':0,'28日收货地有效销量':0,是否开平行库存:'否',是否售完即止:'是',采购未到货数量:0,预订数量:0,采销负责人:'采销丙',采控负责人:'采控丙',二级部门:'赠品',补货建议:'','建议补货量':'','当前周转':'','操作建议(审核)':''}
+];
+function _num(v){var n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isNaN(n)?0:n;}
+function _txt(v){return (v===''||v==null)?'-':String(v);}
+/* 徽章：商品属性 / 前台有货 / 开平行 / 售完即止 / 补货建议 */
+function shAttr(v){return String(v||'')==='赠品'?'<span class="tag tgift">🎁赠品</span>':'<span class="tag" style="background:#dbeafe;color:#1d4ed8">主品</span>';}
+function shYes(v,yesColor){var s=String(v||'').trim();if(s==='是')return '<span class="tag" style="background:'+(yesColor||'#e7f7ee')+';color:#166534">是</span>';if(s==='否')return '<span class="tag" style="background:#eef1f5;color:#6b7280">否</span>';return '<span style="color:#c7cbd4">-</span>';}
+function shWarnType(v){var s=String(v||'');if(!s)return '-';var c=s.indexOf('已断货')>=0?'background:#fde8e8;color:#e5484d':s.indexOf('低库存')>=0?'background:#fef3d7;color:#b7791f':'background:#eef1f5;color:#6b7280';return '<span class="tag" style="'+c+'">'+s+'</span>';}
+function shAdvice(v){var s=String(v||'');if(!s)return '<span style="color:#c7cbd4">-</span>';var c=s.indexOf('预定')>=0?'background:#fef2f2;color:#b91c1c;border:1px solid #ef4444':s.indexOf('平行')>=0?'background:#fff7ed;color:#c2410c;border:1px solid #fb923c':s.indexOf('采购')>=0?'background:#fff7ed;color:#c2410c':s.indexOf('内配')>=0?'background:#ecfdf5;color:#047857':'background:#eef1f5;color:#6b7280';return '<span class="tag" style="'+c+'">'+s+'</span>';}
+function renderShortage(){
+  // 指标卡（基于全量明细，不随搜索变）
+  var skus={},pv=0,loss=0,md=0;
+  shDetail.forEach(function(r){skus[r['SKU']]=1;pv+=_num(r['累计无货PV']);loss+=_num(r['预估销售损失金额']);md=Math.max(md,_num(r['连续断货天数']));});
+  var nSku=Object.keys(skus).length;
+  document.getElementById('shSku').textContent=nSku||'-';
+  document.getElementById('shDetail').textContent=shDetail.length||'-';
+  document.getElementById('shPv').textContent=pv?Math.round(pv).toLocaleString():'-';
+  document.getElementById('shLoss').textContent=loss?Math.round(loss).toLocaleString():'-';
+  document.getElementById('shDays').textContent=md?md+'天':'-';
+  // 摘要 + 操作建议
+  var topBrand=shBrand.slice(0,3).map(function(x){return x['品牌'];}).filter(Boolean).join('、')||'暂无';
+  document.getElementById('shSummary').innerHTML= shDetail.length?
+    ('本次缺货分析覆盖缺货 SKU <b>'+nSku+'</b> 个、SKU×仓 明细 <b>'+shDetail.length+'</b> 条，累计无货PV <b>'+Math.round(pv).toLocaleString()+'</b>，预估销售损失 <b style="color:#e5484d">'+Math.round(loss).toLocaleString()+'</b> 元，最长断货 <b>'+md+'</b> 天。缺货影响最高的品牌：<b>'+topBrand+'</b>。<br><b>操作建议：</b>① 优先盯「预估损失」列顶部的高损失 SKU×仓；② 补货建议标「需打开平行库存/预定」的低日销正常品，先核实平行/预定能否缓解前台缺货；③ 想知道每个缺货点「该补多少、能否内配」，把三个文件都给、走模式②即可在审核明细里看到补货量。')
+    :'上传缺货分析文件，或点「示例」预览。';
+  // 缺货明细（含徽章；三表模式下额外显示反向贴的补货列 + 匹配横幅）
+  var hasBack=shDetail.some(function(r){return ('建议补货量' in r)||('操作建议(审核)' in r);});
+  var baseHead='<tr><th>SKU</th><th>商品</th><th>配送中心</th><th>品牌</th><th>属性</th><th>采销</th><th>预警类型</th><th>前台有货</th><th>累计无货PV</th><th>预估损失</th><th>现货库存</th><th>断货天数</th><th>7日销量</th><th>28日销量</th><th>开平行</th><th>售完即止</th><th>补货建议</th>';
+  document.getElementById('shHead').innerHTML=baseHead+(hasBack?'<th>系统建议补货量</th><th>审核周转</th><th>操作(审核)</th>':'')+'</tr>';
+  var ncol=hasBack?20:17;
+  // 匹配横幅（仅三表模式）
+  var mb=document.getElementById('shMatchBanner');
+  if(hasBack){var linked=shDetail.filter(function(r){return String(r['建议补货量']||'')!=='';}).length;
+    mb.innerHTML='🔗 <b>已关联采购单审核</b>：本次 '+shDetail.length+' 条缺货明细中，<b style="color:#16a34a">'+linked+'</b> 条匹配到审核的补货建议（该缺货点系统也判定该补，末3列可见）；<b style="color:#9ca3af">'+(shDetail.length-linked)+'</b> 条未匹配（周转未破20的轻微缺货、或非16仓、或超采行——只在缺货侧存在）。';}
+  else{mb.innerHTML='';}
+  var kw=(document.getElementById('shFilterDetail').value||'').toLowerCase();
+  var rows=shDetail.slice();
+  if(kw)rows=rows.filter(function(r){return ((r['SKU']||'')+(r['商品名称']||'')+(r['品牌']||'')+(r['区域']||'')+(r['采销负责人']||'')+(r['补货建议']||'')).toString().toLowerCase().indexOf(kw)>=0;});
+  document.getElementById('shBody').innerHTML=rows.length?rows.map(function(r){
+    var gift=String(r['商品属性']||'')==='赠品';
+    var back=hasBack?('<td>'+(String(r['建议补货量']||'')!==''?'<b style="color:#16a34a">'+r['建议补货量']+'</b>':'<span style="color:#c7cbd4">-</span>')+'</td><td>'+_txt(r['当前周转'])+'</td><td>'+shAdvice(r['操作建议(审核)'])+'</td>'):'';
+    return '<tr'+(gift?' style="opacity:.62"':'')+'>'
+      +'<td>'+_txt(r['SKU'])+'</td><td>'+_txt(r['商品名称'])+'</td><td>'+_txt(r['区域'])+'</td><td>'+_txt(r['品牌'])+'</td>'
+      +'<td>'+shAttr(r['商品属性'])+'</td><td>'+_txt(r['采销负责人'])+'</td><td>'+shWarnType(r['预警类型'])+'</td>'
+      +'<td>'+shYes(r['前台是否有货'])+'</td><td>'+pvCell(r['累计无货PV'])+'</td><td>'+pvCell(r['预估销售损失金额'])+'</td>'
+      +'<td>'+(_num(r['现货库存'])||( r['现货库存']===0||r['现货库存']==='0'?'0':'-'))+'</td><td>'+(_num(r['连续断货天数'])||'-')+'</td>'
+      +'<td>'+(r['7日收货地有效销量']===''||r['7日收货地有效销量']==null?'-':_num(r['7日收货地有效销量']))+'</td>'
+      +'<td>'+(r['28日收货地有效销量']===''||r['28日收货地有效销量']==null?'-':_num(r['28日收货地有效销量']))+'</td>'
+      +'<td>'+shYes(r['是否开平行库存'])+'</td><td>'+shYes(r['是否售完即止'],'#fff0e6')+'</td><td>'+shAdvice(r['补货建议'])+'</td>'+back+'</tr>';
+  }).join(''):'<tr><td colspan="'+ncol+'" style="text-align:center;padding:30px;color:#9ca3af">无匹配</td></tr>';
+  // 品牌汇总
+  var kb=(document.getElementById('shFilterBrand').value||'').toLowerCase();
+  var brows=kb?shBrand.filter(function(r){return String(r['品牌']||'').toLowerCase().indexOf(kb)>=0;}):shBrand;
+  document.getElementById('shBrandBody').innerHTML=brows.length?brows.map(function(r){
+    return '<tr><td>'+_txt(r['品牌'])+'</td><td>'+(r['缺货SKU数']||0)+'</td><td>'+(r['缺货条目数']||0)+'</td><td>'+money(r['总无货PV'])+'</td><td>'+pvCell(r['预计销售损失'])+'</td><td>'+(_num(r['最长断货天数'])||'-')+'</td></tr>';
+  }).join(''):'<tr><td colspan="6" style="text-align:center;padding:20px;color:#9ca3af">-</td></tr>';
+  // 采销Top20
+  var ky=(document.getElementById('shFilterBuyer').value||'').toLowerCase();
+  var yrows=ky?shBuyer.filter(function(r){return String(r['采销负责人']||'').toLowerCase().indexOf(ky)>=0;}):shBuyer;
+  document.getElementById('shBuyerBody').innerHTML=yrows.length?yrows.map(function(r){
+    return '<tr><td>'+(r['排名']||'-')+'</td><td>'+_txt(r['采销负责人'])+'</td><td>'+(r['缺货SKU数']||0)+'</td><td>'+money(r['总无货PV'])+'</td><td>'+pvCell(r['预计销售损失'])+'</td><td>'+(_num(r['最长断货天数'])||'-')+'</td></tr>';
+  }).join(''):'<tr><td colspan="6" style="text-align:center;padding:20px;color:#9ca3af">-</td></tr>';
+}
+function _buildDemoSummaries(){
+  var bm={};shDetail.forEach(function(r){var b=r['品牌']||'未知';if(!bm[b])bm[b]={品牌:b,_sku:{},缺货条目数:0,总无货PV:0,预计销售损失:0,最长断货天数:0};bm[b]._sku[r['SKU']]=1;bm[b]['缺货条目数']++;bm[b]['总无货PV']+=_num(r['累计无货PV']);bm[b]['预计销售损失']+=_num(r['预估销售损失金额']);bm[b]['最长断货天数']=Math.max(bm[b]['最长断货天数'],_num(r['连续断货天数']));});
+  shBrand=Object.values(bm).map(function(x){x['缺货SKU数']=Object.keys(x._sku).length;delete x._sku;return x;}).sort(function(a,b){return b['预计销售损失']-a['预计销售损失'];});
+  var sm={};shDetail.filter(function(r){return String(r['商品属性']||'')!=='赠品';}).forEach(function(r){var s=r['采销负责人']||'未分配';if(!sm[s])sm[s]={采销负责人:s,_sku:{},总无货PV:0,预计销售损失:0,最长断货天数:0};sm[s]._sku[r['SKU']]=1;sm[s]['总无货PV']+=_num(r['累计无货PV']);sm[s]['预计销售损失']+=_num(r['预估销售损失金额']);sm[s]['最长断货天数']=Math.max(sm[s]['最长断货天数'],_num(r['连续断货天数']));});
+  shBuyer=Object.values(sm).map(function(x){x['缺货SKU数']=Object.keys(x._sku).length;delete x._sku;return x;}).sort(function(a,b){return b['预计销售损失']-a['预计销售损失'];}).slice(0,20).map(function(r,i){r['排名']=i+1;return r;});
+}
+function parseShortage(d){var wb=XLSX.read(d,{type:'array'});function sheet(n){return wb.Sheets[n]?XLSX.utils.sheet_to_json(wb.Sheets[n]):[];}
+  shDetail=sheet('缺货明细');shBrand=sheet('品牌汇总');shBuyer=sheet('采销Top20');
+  if(!shDetail.length)shDetail=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+  if((!shBrand.length||!shBuyer.length)&&shDetail.length)_buildDemoSummaries();
+  document.getElementById('shHint').textContent='缺货明细 '+shDetail.length+' 行 / 品牌 '+shBrand.length+' / 采销 '+shBuyer.length;renderShortage();}
+document.getElementById('shInput').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(ev){try{parseShortage(ev.target.result);}catch(err){alert('缺货分析解析失败：'+err.message);}};r.readAsArrayBuffer(f);});
+['shFilterDetail','shFilterBrand','shFilterBuyer'].forEach(function(id){document.getElementById(id).addEventListener('input',renderShortage);});
+/* 缺货子tab切换 */
+document.querySelectorAll('#tab4 .tab-bar .tab-btn').forEach(function(b){b.addEventListener('click',function(){
+  document.querySelectorAll('#tab4 .tab-bar .tab-btn').forEach(function(t){t.classList.remove('active');});b.classList.add('active');
+  ['shDetailPane','shBrandPane','shBuyerPane'].forEach(function(p){document.getElementById(p).style.display=(p===b.dataset.shtab)?'flex':'none';});
+});});
+/* 下载缺货Excel（把当前三表导出，还原后端xlsx结构） */
+document.getElementById('shDlBtn').addEventListener('click',function(){
+  if(!shDetail.length){alert('请先上传缺货分析文件或点「示例」');return;}
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(shDetail),'缺货明细');
+  if(shBrand.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(shBrand),'品牌汇总');
+  if(shBuyer.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(shBuyer),'采销Top20');
+  XLSX.writeFile(wb,'采购单审核结果_缺货分析_v6.xlsx');
+});
+/* ===== 启动：优先用后端内嵌数据(window.__EMBED__)，否则走示例 ===== */
+function _b64buf(b64){var bin=atob(b64);var n=bin.length;var u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=bin.charCodeAt(i);return u.buffer;}
+function _switchTop(tabId){document.querySelectorAll('#topTabs .tab-btn').forEach(function(t){t.classList.remove('active');});var b=document.querySelector('#topTabs .tab-btn[data-tab="'+tabId+'"]');if(b)b.classList.add('active');document.querySelectorAll('.tab-body').forEach(function(t){t.classList.remove('active');});var p=document.getElementById(tabId);if(p)p.classList.add('active');}
+function bootFromEmbed(E){
+  var srcTags=[],landed=false;
+  try{
+    // 审核数据：优先内嵌的融合总表(多sheet)或审核明细
+    if(E.fusionB64){var wbp=parseWorkbook(_b64buf(E.fusionB64));
+      var audit=wbp.sheet('审核明细')||wbp.first; if(audit&&audit.length){render(audit);document.getElementById('statusHint').textContent='已加载 '+audit.length+' 行（内嵌）';srcTags.push('<span class="tag over">审核</span>');landed=true;}
+      var sd=wbp.sheet('缺货明细'),sb=wbp.sheet('品牌汇总'),sy=wbp.sheet('采销Top20');
+      if(sd&&sd.length){shDetail=sd;shBrand=sb||[];shBuyer=sy||[];if(!shBrand.length||!shBuyer.length)_buildDemoSummaries();document.getElementById('shHint').textContent='（内嵌·来自总表）缺货明细 '+shDetail.length+' 行';renderShortage();srcTags.push('<span class="tag none">缺货</span>');}
+    }
+    // 仅缺货：内嵌缺货分析表
+    if(E.shortageB64){var wp2=parseWorkbook(_b64buf(E.shortageB64));
+      var s2=wp2.sheet('缺货明细')||wp2.first; if(s2&&s2.length){shDetail=s2;shBrand=wp2.sheet('品牌汇总')||[];shBuyer=wp2.sheet('采销Top20')||[];if(!shBrand.length||!shBuyer.length)_buildDemoSummaries();document.getElementById('shHint').textContent='（内嵌）缺货明细 '+shDetail.length+' 行';renderShortage();if(srcTags.indexOf('缺货')<0)srcTags.push('<span class="tag none">缺货</span>');}
+    }
+    document.getElementById('srcHint').innerHTML=srcTags.length?('本次含 '+srcTags.join(' ')+'（内嵌数据）'):'';
+    // 落地页：模式③(仅缺货)→缺货tab；其余→审核明细
+    if(E.mode==='shortage_only'){_switchTop('tab4');}else{_switchTop('tab1');}
+  }catch(err){console.error(err);}
+}
+if(window.__EMBED__){bootFromEmbed(window.__EMBED__);}
+else{
+  shDetail=DEMO_SH_DETAIL;_buildDemoSummaries();document.getElementById('shHint').textContent='示例 缺货明细 '+shDetail.length+' 行';renderShortage();
+  render(DEMO);document.getElementById('statusHint').textContent='示例 4行';
+}
+</script></body></html>
